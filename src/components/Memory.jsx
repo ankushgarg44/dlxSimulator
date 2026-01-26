@@ -42,12 +42,24 @@ const Memory = ({ memory, onWrite }) => {
                 {nonZero.length === 0 ? (
                     <div className="empty-mem">Memory Empty</div>
                 ) : (
-                    nonZero.map((item) => (
-                        <div key={item.addr} className="mem-row">
-                            <span className="mem-addr">0x{item.addr.toString(16).toUpperCase().padStart(4, '0')}</span>
-                            <span className="mem-val">{item.val}</span>
-                        </div>
-                    ))
+                    nonZero.map((item) => {
+                        // Decode ASCII from 32-bit word (Big Endian assumption from Memory.js)
+                        const bytes = [
+                            (item.val >>> 24) & 0xFF,
+                            (item.val >>> 16) & 0xFF,
+                            (item.val >>> 8) & 0xFF,
+                            item.val & 0xFF
+                        ];
+                        const ascii = bytes.map(b => (b >= 32 && b <= 126) ? String.fromCharCode(b) : '.').join('');
+
+                        return (
+                            <div key={item.addr} className="mem-row">
+                                <span className="mem-addr">0x{item.addr.toString(16).toUpperCase().padStart(4, '0')}</span>
+                                <span className="mem-val">{item.val} (0x{item.val.toString(16).toUpperCase()})</span>
+                                <span className="mem-ascii" style={{ marginLeft: '10px', color: '#888', fontFamily: 'monospace' }}>{ascii}</span>
+                            </div>
+                        );
+                    })
                 )}
             </div>
         </div>

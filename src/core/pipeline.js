@@ -57,6 +57,10 @@ export class Pipeline {
                 result = memory.read(aluResult);
             } else if (inst.opcode === 'SW') {
                 memory.write(aluResult, dataToWrite);
+            } else if (inst.opcode === 'LB') {
+                result = memory.readByte(aluResult);
+            } else if (inst.opcode === 'SB') {
+                memory.writeByte(aluResult, dataToWrite);
             }
 
             // Latch to WB
@@ -79,19 +83,35 @@ export class Pipeline {
                 case 'SUBI': aluResult = op1 - imm; break;
                 case 'AND': aluResult = op1 & op2; break;
                 case 'ANDI': aluResult = op1 & imm; break;
+                case 'OR': aluResult = op1 | op2; break;
+                case 'ORI': aluResult = op1 | imm; break;
+                case 'XOR': aluResult = op1 ^ op2; break; // bitwise XOR
+                case 'XORI': aluResult = op1 ^ imm; break;
+                case 'SLL': aluResult = op1 << op2; break; // Logic Left
+                case 'SRL': aluResult = op1 >>> op2; break; // Logic Right (Zero fill)
+                case 'SRA': aluResult = op1 >> op2; break; // Arith Right (Sign fill)
+                case 'SLT': aluResult = (op1 < op2) ? 1 : 0; break; // Set Less Than
+                case 'SLTI': aluResult = (op1 < imm) ? 1 : 0; break;
+                case 'LB':
+                case 'SB':
                 case 'LW':
                 case 'SW': aluResult = op1 + imm; break; // Address calc
                 case 'BEQ':
                     if (op1 === op2) {
                         branchAction = { target: instPC + 4 + imm, taken: true };
-                        console.log(`🔀 BEQ Taken: PC=${instPC.toString(16)}, Target=${branchAction.target.toString(16)}`);
+                        // console.log(`🔀 BEQ Taken: PC=${instPC.toString(16)}, Target=${branchAction.target.toString(16)}`);
                     }
                     break;
                 case 'BNE':
                     if (op1 !== op2) {
                         branchAction = { target: instPC + 4 + imm, taken: true };
-                        console.log(`🔀 BNE Taken: PC=${instPC.toString(16)}, Target=${branchAction.target.toString(16)}`);
+                        // console.log(`🔀 BNE Taken: PC=${instPC.toString(16)}, Target=${branchAction.target.toString(16)}`);
                     }
+                    break;
+                case 'J': // Unconditional Jump
+                    branchAction = { target: instPC + 4 + imm, taken: true };
+                    break;
+                case 'NOP': // Do nothing
                     break;
             }
 
@@ -99,7 +119,7 @@ export class Pipeline {
             nextStages.MEM = {
                 inst,
                 aluResult,
-                dataToWrite: op2 // For SW, the value to store is op2
+                dataToWrite: op2 // For SW/SB, the value to store is op2
             };
         }
 
@@ -112,15 +132,15 @@ export class Pipeline {
             // --- Hazard Detection (Load-Use) ---
             // Check if instruction in EX (now in nextStages.MEM) is a Load 
             // AND destination matches our sources.
-            if (nextStages.MEM && nextStages.MEM.inst.opcode === 'LW') {
+            if (nextStages.MEM && (nextStages.MEM.inst.opcode === 'LW' || nextStages.MEM.inst.opcode === 'LB')) {
                 const loadReg = nextStages.MEM.inst.rd;
                 if (loadReg !== 0) { // Don't stall on R0
                     if (inst.rs1 === loadReg ||
-                        (inst.rs2 === loadReg && inst.opcode !== 'SW') || // SW reads Rs2 as value? No parser: SW R1, 0(R2) -> rd=1, rs1=2.
-                        (inst.opcode === 'SW' && inst.rd === loadReg))    // SW uses RD as source value to store
+                        (inst.rs2 === loadReg && !['SW', 'SB'].includes(inst.opcode)) || // SW/SB don't use Rs2 as source usually (parser puts base in Rs1)
+                        (['SW', 'SB'].includes(inst.opcode) && inst.rd === loadReg))    // SW/SB use RD as source value to store
                     {
                         stall = true;
-                        // console.log(`⏸️ Stall detected for LW dependency on R${loadReg}`);
+                        // console.log(`⏸️ Stall detected for Load dependency on R${loadReg}`);
                     }
                 }
             }
@@ -134,9 +154,9 @@ export class Pipeline {
                     // 1. Forwarding from EX Stage Result
                     // The instruction that was in EX is now in nextStages.MEM
                     if (nextStages.MEM && nextStages.MEM.inst.rd === reg) {
-                        // If it's LW, we can't forward (data only available after MEM).
+                        // If it's LW/LB, we can't forward (data only available after MEM).
                         // But we stalled above for that case! So safe to assume it's ALU result if here.
-                        if (nextStages.MEM.inst.opcode !== 'LW') {
+                        if (nextStages.MEM.inst.opcode !== 'LW' && nextStages.MEM.inst.opcode !== 'LB') {
                             return nextStages.MEM.aluResult;
                         }
                     }
@@ -153,10 +173,10 @@ export class Pipeline {
 
                 const op1 = resolveOperand(inst.rs1);
 
-                // For SW, we need the value to store. It's in 'rd' from parser.
+                // For SW/SB, we need the value to store. It's in 'rd' from parser.
                 // For others, second operand is rs2.
                 let op2 = 0;
-                if (inst.opcode === 'SW') {
+                if (inst.opcode === 'SW' || inst.opcode === 'SB') {
                     op2 = resolveOperand(inst.rd);
                 } else {
                     op2 = resolveOperand(inst.rs2);

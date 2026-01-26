@@ -17,8 +17,21 @@ export class Simulator {
 
     loadProgram(assemblyCode) {
         try {
-            this.instructionMemory = parseAssembly(assemblyCode);
+            const { instructions, memoryInit } = parseAssembly(assemblyCode);
+            this.instructionMemory = instructions;
             this.reset();
+
+            // Initialize Data Memory
+            if (memoryInit && memoryInit.length > 0) {
+                memoryInit.forEach(item => {
+                    if (item.isByte) {
+                        this.memory.writeByte(item.address, item.value);
+                    } else {
+                        // Word write
+                        this.memory.write(item.address, item.value);
+                    }
+                });
+            }
             return { success: true };
         } catch (e) {
             return { success: false, error: e.message };
